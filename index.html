@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Control Ventilador / Calefactor</title>
+  <style>
+    :root{
+      --bg:#f6f7fb; --card:#ffffff; --accent:#0066cc; --ok:#2d9b2d; --warn:#d67a00;
+      --muted:#666;
+      font-family: Inter, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial;
+    }
+    body{margin:0;background:var(--bg);color:#111;display:flex;align-items:center;justify-content:center;min-height:100vh;padding:20px;}
+    .app{width:100%;max-width:760px;background:var(--card);border-radius:12px;box-shadow:0 8px 30px rgba(10,10,20,0.08);padding:18px;}
+    h1{margin:0 0 6px;font-size:20px}
+    p.lead{margin:0 0 12px;color:var(--muted);font-size:13px}
+    .grid{display:grid;grid-template-columns:1fr 260px;gap:16px}
+    .panel{background:#fbfdff;padding:12px;border-radius:10px}
+    .temps{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}
+    .temp-card{background:white;padding:10px;border-radius:8px;box-shadow:0 2px 8px rgba(10,10,20,0.03);text-align:center}
+    .temp-card small{display:block;color:var(--muted);font-size:12px}
+    .big{font-size:20px;font-weight:600}
+    .controls{display:flex;flex-direction:column;gap:10px}
+    .row{display:flex;align-items:center;justify-content:space-between;gap:10px}
+    .btn{padding:8px 12px;border-radius:8px;border:0;cursor:pointer;font-weight:600}
+    .btn-primary{background:var(--accent);color:white}
+    .btn-ghost{background:transparent;border:1px solid #e6e8ef}
+    .toggle{display:flex;gap:8px;align-items:center}
+    .switch{width:48px;height:28px;border-radius:20px;background:#e6e8ef;position:relative;cursor:pointer;flex-shrink:0}
+    .knob{width:22px;height:22px;background:white;border-radius:50%;position:absolute;top:3px;left:3px;transition:all .18s ease}
+    .switch.on{background:var(--accent);}
+    .switch.on .knob{left:23px}
+    .state{font-size:13px;color:var(--muted)}
+    .manual-controls{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+    .status-line{font-size:13px;color:var(--muted);margin-top:8px}
+    .hint{font-size:12px;color:var(--muted);margin-top:6px}
+    footer{font-size:12px;color:var(--muted);text-align:right;margin-top:12px}
+    .indicator{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:8px;vertical-align:middle}
+    .on{background:var(--ok)} .off{background:#ccc}
+    .warn{background:var(--warn)}
+    @media (max-width:720px){ .grid{grid-template-columns:1fr; } .panel{padding:10px} }
+  </style>
+</head>
+<body>
+  <div class="app" role="main">
+    <h1>Control Climatización</h1>
+    <p class="lead">Control manual / automático del ventilador y la calefacción. Conecta esto con tu ESP.</p>
+
+    <div class="grid">
+      <!-- LEFT -->
+      <div class="panel">
+        <div style="display:flex;justify-content:space-between;align-items:center">
+          <div>
+            <div style="font-weight:700">Sensores</div>
+            <div class="state">Lecturas en tiempo real</div>
+          </div>
+          <div id="lastUpdate" class="state">—</div>
+        </div>
+
+        <div style="height:12px"></div>
+
+        <div class="temps">
+          <div class="temp-card"><small>S1</small><div id="t1" class="big">-- °C</div></div>
+          <div class="temp-card"><small>S2</small><div id="t2" class="big">-- °C</div></div>
+          <div class="temp-card"><small>S3</small><div id="t3" class="big">-- °C</div></div>
+          <div class="temp-card"><small>S4</small><div id="t4" class="big">-- °C</div></div>
+        </div>
+
+        <div style="height:12px"></div>
+
+        <div style="display:flex;gap:8px;align-items:center;">
+          <div class="temp-card" style="flex:1;text-align:left;padding:12px">
+            <small>Promedio (TG)</small>
+            <div id="prom" class="big">-- °C</div>
+          </div>
+          <div class="temp-card" style="width:160px;text-align:center;padding:12px">
+            <small>Modo</small>
+            <div id="modeLabel" class="big">—</div>
+            <div id="modeDot" style="margin-top:6px"></div>
+          </div>
+        </div>
+
+        <div class="status-line" id="serverStatus">Conectando al servidor...</div>
+      </div>
+
+      <!-- RIGHT -->
+      <div class="panel">
+        <div style="font-weight:700;margin-bottom:10px">Controles</div>
+
+        <div class="controls">
+
+          <div class="row">
+            <div style="font-weight:600">Auto / Manual</div>
+            <div class="toggle">
+              <div id="modeSwitch" class="switch">
+                <div class="knob"></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="manual-controls" id="manualBlock" aria-hidden="true" style="opacity:0.6;pointer-events:none">
+            <button id="btnVent" class="btn btn-ghost">Ventilador: <strong id="lblVent">—</strong></button>
+            <button id="btnCalef" class="btn btn-ghost">Calefacción: <strong id="lblCalef">—</strong></button>
+          </div>
+
+          <div class="hint">En Auto, el ESP controla todo. En Manual tú controlas.</div>
+
+          <div style="height:10px"></div>
+          <button id="refreshBtn" class="btn btn-ghost">Actualizar</button>
+          <button id="forceSync" class="btn btn-primary">Forzar lectura</button>
+
+          <!-- ============================
+               🔵 NUEVA SECCIÓN BLUETOOTH
+               ============================ -->
+          <div style="margin-top:15px;padding-top:10px;border-top:1px solid #ddd">
+            <div style="font-weight:700">Bluetooth</div>
+
+            <button id="btConnect" class="btn btn-primary" style="width:100%;margin-top:8px">
+              Conectar al ESP32
+            </button>
+
+            <div id="btStatus" class="hint" style="margin-top:6px">Bluetooth: desconectado</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <footer>
+      <span class="indicator off" id="netInd"></span><span id="netText">Desconectado</span>
+    </footer>
+  </div>
+
+<!-- ================================
+     🤖 SCRIPT COMPLETO
+     + BLUETOOTH AÑADIDO
+================================ -->
+<script>
+
+  /* código original de tu HTML
+     NO MODIFICADO
+  ---------------------------------------------- */
+
+  const BASE_URL = '';
+  const POLL_MS = 2000;
+
+  const modeSwitch = document.getElementById('modeSwitch');
+  const modeLabel  = document.getElementById('modeLabel');
+  const modeText   = document.getElementById('modeText');
+  const modeDot    = document.getElementById('modeDot');
+  const t1El = document.getE
